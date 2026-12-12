@@ -1,180 +1,134 @@
 package com.fabian.xsocials.managers;
 
+import com.fabian.xapi.XAPI;
+import com.fabian.xapi.utils.DebugLogger;
 import com.fabian.xsocials.XSocials;
-import com.fabian.xsocials.utils.ConfigUpdater;
-import com.fabian.xsocials.utils.DebugLogger;
-import org.bukkit.ChatColor;
-import org.bukkit.configuration.file.YamlConfiguration;
+import com.fabian.xsocials.utils.ColorUtils;
+import org.bukkit.command.CommandSender;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
+/**
+ * Facade around X-API {@link com.fabian.xapi.language.LanguageManager},
+ * using flat {@code messages/<lang>.yml} files and preserving {@code <center>} centering support.
+ */
 public class LanguageManager {
 
+    private static final String[] DEFAULT_LANGS = {"en", "es", "pt", "ja", "ru", "custom"};
+    private static final String DEFAULT_PREFIX = "&8[&bX-Socials&8]&r";
+
     private final XSocials plugin;
-    private YamlConfiguration languageConfig;
-    private File languageFile;
+    private final DebugLogger.Context debug;
+    private final com.fabian.xapi.language.LanguageManager delegate;
 
     public LanguageManager(XSocials plugin) {
         this.plugin = plugin;
-        loadLanguage();
+        this.debug = DebugLogger.forPlugin(plugin, "X-Socials");
+        String lang = plugin.getConfig().getString("language", "en").toLowerCase(Locale.ROOT);
+        String prefix = plugin.getConfig().getString("prefix", DEFAULT_PREFIX);
+        this.delegate = XAPI.createLanguageManager(plugin, lang, prefix, true, DEFAULT_LANGS);
+        syncConfigLanguageIfFallback();
+        debug.debug("LanguageManager", "Initialized via X-API (active=" + getCurrentLanguage() + ")");
     }
 
-    private void loadLanguage() {
-        String language = plugin.getConfig().getString("language", "EN");
-        DebugLogger.debug("LanguageManager", "Loading language: " + language);
-        String fileName = language.toLowerCase();
-        if (!fileName.endsWith(".yml")) {
-            fileName += ".yml";
-        }
-
-        File languagesFolder = new File(plugin.getDataFolder(), "messages");
-        if (!languagesFolder.exists()) {
-            languagesFolder.mkdirs();
-        }
-
-        languageFile = new File(languagesFolder, fileName);
-
-        // Copy and update default language files
-        saveDefaultConfig();
-
-        // Load language configuration
-        try {
-            languageConfig = YamlConfiguration.loadConfiguration(new InputStreamReader(new FileInputStream(languageFile), StandardCharsets.UTF_8));
-        } catch (java.io.FileNotFoundException e) {
-            languageConfig = YamlConfiguration.loadConfiguration(languageFile);
-        }
-
-        // Load defaults from JAR if the file exists in JAR
-        InputStream defaultStream = plugin.getResource("messages/" + fileName);
-        if (defaultStream != null) {
-            YamlConfiguration defaultConfig = YamlConfiguration.loadConfiguration(
-                    new InputStreamReader(defaultStream, StandardCharsets.UTF_8));
-            languageConfig.setDefaults(defaultConfig);
-        }
-        DebugLogger.debug("LanguageManager", "Language file loaded: " + fileName);
-    }
-
-    public void saveDefaultConfig() {
-        String[] defaults = {"en.yml", "es.yml", "pt.yml", "ja.yml", "ru.yml"};
-        for (String def : defaults) {
-            ConfigUpdater.update(plugin, "messages/" + def, "messages/" + def);
+    private void syncConfigLanguageIfFallback() {
+        String configured = plugin.getConfig().getString("language", "en").toLowerCase(Locale.ROOT);
+        String actual = delegate.getCurrentLanguage();
+        if (actual != null && !actual.equalsIgnoreCase(configured) && !configured.equalsIgnoreCase("en")) {
+            plugin.logWarning("Language file '" + configured + ".yml' not found or invalid! Falling back to EN.");
         }
     }
 
     public String getMessage(String key) {
-        String message = languageConfig.getString(key);
-        if (message == null) {
-            DebugLogger.debug("LanguageManager", "Missing message key: " + key);
-            return ChatColor.RED + "Mensaje no encontrado: " + key;
-        }
-        return com.fabian.xsocials.utils.ColorUtils.translate(message);
+        return ColorUtils.translate(delegate.getMessage(key));
     }
 
     public String getMessage(String key, String... replacements) {
-        String message = getMessage(key);
+        String raw = delegate.getMessage(key, (Object[]) replacements);
+        return ColorUtils.translate(raw);
+    }
 
-        // Reemplazar placeholders {0}, {1}, etc.
-        for (int i = 0; i < replacements.length; i++) {
-            message = message.replace("{" + i + "}", replacements[i]);
+    public String getMessage(CommandSender sender, String key, String... replacements) {
+        String raw = (replacements == null || replacements.length == 0)
+                ? delegate.getMessage(sender, key)
+                : delegate.getMessage(sender, key, (Object[]) replacements);
+        return ColorUtils.translate(raw);
+    }
+
+    public String getMessageNamed(String key, Object... keyValues) {
+        return ColorUtils.translate(delegate.getMessageNamed(key, keyValues));
+    }
+
+    public String getMessageNamed(CommandSender sender, String key, Object... keyValues) {
+        return ColorUtils.translate(delegate.getMessageNamed(sender, key, keyValues));
+    }
+
+    /**
+     * Returns raw template prefixed with plugin prefix for X-API UpdateChecker.
+     */
+    public String getRawForUpdater(String key) {
+        String raw = delegate.getRawMessage(key);
+        if (raw == null) return null;
+        String p = delegate.getPrefix();
+        String base = (p != null && !p.isEmpty())
+                ? (Character.isWhitespace(p.charAt(p.length() - 1)) ? p + raw : p + " " + raw)
+                : raw;
+        if ("update-available".equals(key)) {
+            base = base.replace("{0}", "%current%").replace("{1}", "%latest%");
+        } else if ("update-download".equals(key)) {
+            base = base.replace("{0}", "%url%");
         }
-
-        return message;
+        return base;
     }
 
     public String getPrefix() {
-        String prefix = plugin.getConfig().getString("prefix");
-        if (prefix == null) {
-            return ChatColor.DARK_GRAY + "[" + ChatColor.AQUA + "X-Socials" + ChatColor.DARK_GRAY + "] "
-                    + ChatColor.RESET;
-        }
-        return com.fabian.xsocials.utils.ColorUtils.translate(prefix);
+        String prefix = plugin.getConfig().getString("prefix", DEFAULT_PREFIX);
+        return ColorUtils.translate(prefix);
     }
 
     public String getCurrentLanguage() {
-        return plugin.getConfig().getString("language", "EN");
+        return delegate.getCurrentLanguage();
+    }
+
+    public boolean isCurrentLanguage(String langCode) {
+        return delegate.getCurrentLanguage().equalsIgnoreCase(normalizeLangCode(langCode));
     }
 
     public List<String> getAvailableLanguages() {
-        File messagesFolder = new File(plugin.getDataFolder(), "messages");
-        File[] files = messagesFolder.listFiles((dir, name) -> name.endsWith(".yml"));
-        List<String> languages = new ArrayList<>();
-        if (files != null) {
-            for (File file : files) {
-                String name = file.getName();
-                languages.add(name.substring(0, name.length() - 4));
-            }
-        }
-        return languages;
+        return delegate.getAvailableLanguages();
     }
 
     public boolean forceReloadMessages(String langCode) {
-        String fileName = langCode.toLowerCase();
-        if (!fileName.endsWith(".yml")) {
-            fileName += ".yml";
-        }
-        File targetFile = new File(plugin.getDataFolder(), "messages/" + fileName);
-        if (!targetFile.exists()) {
-            return false;
-        }
-        ConfigUpdater.update(plugin, "messages/" + fileName, "messages/" + fileName);
-        if (getCurrentLanguage().equalsIgnoreCase(langCode)) {
-            reload();
-        }
-        return true;
+        return delegate.forceKeep(normalizeLangCode(langCode));
     }
 
     public int forceReloadAllMessages() {
-        List<String> languages = getAvailableLanguages();
-        for (String lang : languages) {
-            forceReloadMessages(lang);
-        }
-        return languages.size();
+        return delegate.forceKeep();
     }
 
     public boolean forceResetMessages(String langCode) {
-        String fileName = langCode.toLowerCase();
-        if (!fileName.endsWith(".yml")) {
-            fileName += ".yml";
-        }
-        if (plugin.getResource("messages/" + fileName) == null) {
-            return false;
-        }
-        File targetFile = new File(plugin.getDataFolder(), "messages/" + fileName);
-        if (targetFile.exists()) {
-            targetFile.delete();
-        }
-        plugin.saveResource("messages/" + fileName, true);
-        if (getCurrentLanguage().equalsIgnoreCase(langCode)) {
-            reload();
-        }
-        return true;
+        return delegate.forceNew(normalizeLangCode(langCode));
     }
 
     public int forceResetAllMessages() {
-        String[] defaults = {"en.yml", "es.yml", "pt.yml", "ja.yml", "ru.yml"};
-        int count = 0;
-        for (String def : defaults) {
-            String langCode = def.substring(0, def.length() - 4);
-            File targetFile = new File(plugin.getDataFolder(), "messages/" + def);
-            if (targetFile.exists()) {
-                targetFile.delete();
-            }
-            plugin.saveResource("messages/" + def, true);
-            count++;
-            if (getCurrentLanguage().equalsIgnoreCase(langCode)) {
-                reload();
-            }
-        }
-        return count;
+        return delegate.forceNew();
     }
 
     public void reload() {
-        loadLanguage();
+        String lang = plugin.getConfig().getString("language", "en").toLowerCase(Locale.ROOT);
+        String prefix = plugin.getConfig().getString("prefix", DEFAULT_PREFIX);
+        delegate.reload(lang, prefix);
+        syncConfigLanguageIfFallback();
+        debug.debug("LanguageManager", "Reloaded language: " + getCurrentLanguage());
+    }
+
+    private String normalizeLangCode(String langCode) {
+        if (langCode == null) return "en";
+        String code = langCode.trim().toLowerCase(Locale.ROOT);
+        if (code.endsWith(".yml")) {
+            code = code.substring(0, code.length() - 4);
+        }
+        return code;
     }
 }

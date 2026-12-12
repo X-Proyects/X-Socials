@@ -2,51 +2,58 @@
 # X-Socials Broadcasts Configuration
 # ==========================================================
 # This file allows you to define multiple automated message groups.
-# Broadcasts do NOT use the global plugin prefix for a cleaner, 
-# professional announcement aesthetic.
+# Supports CHAT, ACTIONBAR, BOSSBAR, ALL (or comma-separated like "CHAT, BOSSBAR").
 #
-# HOW TO ADD NEW BROADCASTS:
-# 1. Add a new number key (e.g., 4:).
-# 2. Add 'message:' nested under it.
-# 3. List your lines starting with a dash (-).
+# INTERACTIVE CHAT TAGS:
+# - [hover="Tooltip"]Text[/hover]
+# - [cmd="/socials"]Clickable Text[/cmd]
+# - [url="https://..."]Clickable Link[/url]
 #
 # PLACEHOLDERS:
-# - Standard Color Codes: &0-&f, &l, &n, etc.
-# - PlaceholderAPI: %player_name%, %server_online%, etc.
-# - Newline support: Just add another list item.
-#
-# Support: https://discord.gg/Yb6GsfGWmd
+# - Standard Color Codes (&), Hex (&#RRGGBB), MiniMessage (<gradient:...>)
+# - PlaceholderAPI (%player_name%, %server_online%, etc.)
 # ==========================================================
 
 1:
-  # This section announces your Discord server.
-  # Pro tip: Invite links (https://...) are clickable by players!
+  type: CHAT
   message:
     - "&8&m                                                  "
     - ""
-    - "&b&l    SOCIAL ANNOUNCEMENT"
+    - "&b&l    DISCORD COMMUNITY"
     - ""
     - "&7Join our &bDiscord &7to stay updated with news!"
-    - "&eType &f/discord &eto get the link."
+    - "[cmd=\"/discord\"][hover=\"&aClick to run /discord!\"]&eClick here or type &f/discord &eto join![/hover][/cmd]"
     - ""
     - "&8&m                                                  "
 
 2:
-  # This section promotes your YouTube channel.
-  # You can add as many lines as you want to create beautiful boxes.
+  type: CHAT
   message:
     - "&8&m                                                  "
     - ""
     - "&c&l    YOUTUBE CHANNEL"
     - ""
     - "&7Watch our best trailers and tutorials on &cYouTube"
-    - "&eType &f/youtube &eto visit us."
+    - "[cmd=\"/youtube\"][hover=\"&cClick to run /youtube!\"]&eClick here or type &f/youtube &eto visit us.[/hover][/cmd]"
     - ""
     - "&8&m                                                  "
 
 3:
-  # Simple one-line or two-line tips for the players.
-  # Use [hover="Tooltip text"]Message[/hover] for interactive hovers.
+  type: CHAT
   message:
-    - "&eTip: [hover=\"&a¡Click to see list!\"]&fYou can earn rewards by visiting our social networks![/hover]"
-    - "&eUse &f/xs list &eto see all available networks."
+    - "&eTip: [cmd=\"/socials\"][hover=\"&aClick to open /socials menu!\"]&fClaim first-visit rewards by visiting our social networks! &b[Open Menu][/hover][/cmd]"
+
+4:
+  # Modern non-intrusive BossBar announcement with countdown progress bar
+  type: BOSSBAR
+  bossbar:
+    text: "&b&l✦ &fVisit our networks with &e/socials &fand claim &aFREE rewards! &b✦"
+    color: BLUE
+    style: SEGMENTED_10
+    duration: 10
+    progress: true
+
+5:
+  # Subtle ActionBar announcement (zero chat spam)
+  type: ACTIONBAR
+  actionbar: "&6&l★ &eCheck out our &a/store &eand &b/discord &efor events & rewards! &6&l★"

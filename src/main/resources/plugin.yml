@@ -1,18 +1,23 @@
 name: X-Socials
-version: 1.5
+version: 1.6
 api-version: 1.13
 main: com.fabian.xsocials.XSocials
 folia-supported: true
 authors: [Fabian]
 website: https://xproyects.qzz.io
 description: "Simple social media plugin. You can add as many networks as you want, and they are customizable."
-softdepend: [PlaceholderAPI]
+softdepend: [X-API, PlaceholderAPI]
 
 commands:
   xsocials:
     description: Main command for X-Socials
     aliases: [xs]
-    usage: /<command> [reload|update|list|edit|<social>]
+    usage: /<command> [menu|reload|update|list|edit|stats|settings|<social>]
+    permission: xsocials.use
+  socials:
+    description: Open the player social links menu
+    aliases: [social, links]
+    usage: /<command>
     permission: xsocials.use
 
 permissions:

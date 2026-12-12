@@ -1,54 +1,54 @@
 package com.fabian.xsocials.commands;
 
+import com.fabian.xapi.utils.DebugLogger;
 import com.fabian.xsocials.XSocials;
 import com.fabian.xsocials.models.SocialNetwork;
 import com.fabian.xsocials.utils.ColorUtils;
-import com.fabian.xsocials.utils.DebugLogger;
+import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 
-public class DynamicSocialCommand extends Command {
+import java.util.Collections;
+import java.util.List;
 
-    private final SocialNetwork social;
+/**
+ * Executor and TabCompleter for dynamically registered social network commands via X-API CommandUtil.
+ */
+public class DynamicSocialCommand implements CommandExecutor, TabCompleter {
+
+    private final String socialName;
     private final XSocials plugin;
+    private final DebugLogger.Context debug;
 
     public DynamicSocialCommand(SocialNetwork social, XSocials plugin) {
-        super(social.getCommand());
-        this.social = social;
+        this.socialName = social.getName();
         this.plugin = plugin;
-
-        this.setDescription("Social command: " + social.getName());
-        this.setAliases(social.getAliases());
-        if (social.getPermission() != null && !social.getPermission().isEmpty()) {
-            this.setPermission(social.getPermission());
-        }
+        this.debug = DebugLogger.forPlugin(plugin, "X-Socials");
     }
 
     @Override
-    public boolean testPermission(CommandSender target) {
-        if (testPermissionSilent(target)) {
-            return true;
-        }
-        ColorUtils.send(target, plugin.getLanguageManager().getPrefix() + " " + plugin.getLanguageManager().getMessage("no-permission"));
-        return false;
-    }
-
-    @Override
-    public boolean execute(CommandSender sender, String label, String[] args) {
-        DebugLogger.debug("DynamicCommand", "/" + label + " executed by " + sender.getName());
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        debug.debug("DynamicCommand", "/" + label + " executed by " + sender.getName());
         if (args.length > 0) {
-            ColorUtils.send(sender, plugin.getLanguageManager().getPrefix() + " " + org.bukkit.ChatColor.RED + "This command does not accept arguments.");
+            ColorUtils.send(sender, plugin.getLanguageManager().getPrefix() + " " + ChatColor.RED + "This command does not accept arguments.");
             return true;
         }
-        
-        // Dynamically fetch the updated social network in case of a plugin reload
-        SocialNetwork currentSocial = plugin.getSocialManager().getSocialNetwork(this.getName());
-        if (currentSocial == null) {
-            currentSocial = this.social; // Fallback to the original if not found
+
+        SocialNetwork currentSocial = plugin.getSocialManager().getSocialNetworkByName(socialName);
+        if (currentSocial == null || !currentSocial.isEnabled()) {
+            ColorUtils.send(sender, plugin.getLanguageManager().getPrefix() + " "
+                    + plugin.getLanguageManager().getMessage("social-not-found").replace("{social}", socialName));
+            return true;
         }
-        
-        // Use central execution logic for rewards, JSON, and enabled check
+
         plugin.getSocialManager().executeSocialCommand(sender, currentSocial);
         return true;
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        return Collections.emptyList();
     }
 }

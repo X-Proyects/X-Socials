@@ -1,0 +1,53 @@
+# ==========================================================
+# Social Network: TikTok
+# ==========================================================
+# Configuration for the '/tiktok' command and its behavior.
+# ==========================================================
+
+tiktok:
+  enabled: true
+  register-command: true
+  command: tiktok
+
+  aliases:
+    - tt
+    - clips
+
+  permission: ""
+  link: https://tiktok.com/@your-profile
+
+  gui-item:
+    type: HEAD
+    material: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMjc4NmRjOWQ2NWMzYjc5ODNlOGJiNmFmNTg4ZmFjOTJmMzM3MjBjNzIzZTBkMjlmOGI3NDE1MTM0NGE2NDhhMSJ9fX0="
+
+  hover: "&d&lCLICK! &7Watch our viral clips on TikTok."
+
+  message:
+    - "&8&m                                                  "
+    - ""
+    - "&d&l    TIKTOK OFFICIAL"
+    - ""
+    - "&7Follow us on TikTok for daily server clips,"
+    - "&7funny moments, and sneak peeks!"
+    - ""
+    - "&eLink: &f{link}"
+    - ""
+    - "&8&m                                                  "
+
+  rewards:
+    commands:
+      - "eco give {player} 100"
+      - "msg {player} &aThanks for checking our TikTok!"
+
+  cooldown:
+    seconds: 0
+
+  sound:
+    name: ENTITY_EXPERIENCE_ORB_PICKUP
+    volume: 1.0
+    pitch: 1.2
+
+  title:
+    enable: false
+    title: "&dTikTok"
+    subtitle: "&7Click chat to follow!"

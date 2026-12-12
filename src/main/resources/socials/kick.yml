@@ -1,0 +1,52 @@
+# ==========================================================
+# Social Network: Kick
+# ==========================================================
+# Configuration for the '/kick' command and its behavior.
+# ==========================================================
+
+kick:
+  enabled: true
+  register-command: true
+  command: kick
+
+  aliases:
+    - kicktv
+
+  permission: ""
+  link: https://kick.com/your-channel
+
+  gui-item:
+    type: HEAD
+    material: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvZDQyYTQ4MDJiNmIyZGViNDljZmJiNGI3ZTI2N2UyZjlhZDQ1ZGEyNGM3MzI4NmY5N2JlZjkxZDIxNjE2NDk2In19fQ=="
+
+  hover: "&a&lWATCH LIVE! &7Support us on Kick."
+
+  message:
+    - "&8&m                                                  "
+    - ""
+    - "&a&l    KICK STREAMS"
+    - ""
+    - "&7Watch high-bitrate livestreams and join"
+    - "&7viewer games on our Kick channel!"
+    - ""
+    - "&eLink: &f{link}"
+    - ""
+    - "&8&m                                                  "
+
+  rewards:
+    commands:
+      - "eco give {player} 100"
+      - "msg {player} &aThanks for checking our Kick!"
+
+  cooldown:
+    seconds: 0
+
+  sound:
+    name: ENTITY_EXPERIENCE_ORB_PICKUP
+    volume: 1.0
+    pitch: 1.2
+
+  title:
+    enable: false
+    title: "&aKick"
+    subtitle: "&7Click chat to watch!"

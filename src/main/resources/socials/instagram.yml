@@ -1,0 +1,53 @@
+# ==========================================================
+# Social Network: Instagram
+# ==========================================================
+# Configuration for the '/instagram' command and its behavior.
+# ==========================================================
+
+instagram:
+  enabled: true
+  register-command: true
+  command: instagram
+
+  aliases:
+    - ig
+    - insta
+
+  permission: ""
+  link: https://instagram.com/your-profile
+
+  gui-item:
+    type: HEAD
+    material: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMjViM2YyY2ZhMDczOWM0ZTgyODMxNmYzOWY5MGIwNWJjMWY0ZWQyN2IxZTM1ODg4NTExZjU1OGQ0Njc1In19fQ=="
+
+  hover: "&d&lFOLLOW US! &7See server builds and teasers on Instagram."
+
+  message:
+    - "&8&m                                                  "
+    - ""
+    - "&d&l    INSTAGRAM"
+    - ""
+    - "&7Follow our official Instagram for community"
+    - "&7screenshots, updates, and giveaways!"
+    - ""
+    - "&eLink: &f{link}"
+    - ""
+    - "&8&m                                                  "
+
+  rewards:
+    commands:
+      - "eco give {player} 100"
+      - "msg {player} &aThanks for checking our Instagram!"
+
+  cooldown:
+    seconds: 0
+
+  sound:
+    name: ENTITY_EXPERIENCE_ORB_PICKUP
+    volume: 1.0
+    pitch: 1.2
+
+  title:
+    enable: false
+    title: "&dInstagram"
+    subtitle: "&7Click chat to follow!"

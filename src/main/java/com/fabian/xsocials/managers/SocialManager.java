@@ -1,37 +1,50 @@
 package com.fabian.xsocials.managers;
 
+import com.fabian.xapi.colors.TextUtil;
+import com.fabian.xapi.scheduler.SchedulerUtil;
+import com.fabian.xapi.utils.CommandUtil;
+import com.fabian.xapi.utils.DebugLogger;
+import com.fabian.xapi.utils.FileUtil;
+import com.fabian.xapi.utils.SoundUtil;
 import com.fabian.xsocials.XSocials;
 import com.fabian.xsocials.commands.DynamicSocialCommand;
 import com.fabian.xsocials.models.SocialNetwork;
-import com.fabian.xsocials.utils.ConfigUpdater;
-import com.fabian.xsocials.utils.DebugLogger;
+import com.fabian.xsocials.utils.ColorUtils;
 import org.bukkit.Bukkit;
-import org.bukkit.command.CommandMap;
+import org.bukkit.ChatColor;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 
 import java.io.File;
-import java.lang.reflect.Field;
 import java.util.*;
 
 public class SocialManager {
 
     private final XSocials plugin;
-    private final Map<String, SocialNetwork> socialNetworks;
+    private final DebugLogger.Context debug;
+    private final Map<String, SocialNetwork> socialByName;
+    private final Map<String, SocialNetwork> socialByCommand;
     private final File socialsFolder;
-    private final Map<String, File> socialFiles; // Map social name -> file
+    private final Map<String, File> socialFiles; // lowerCase(socialName) -> File
+    private final List<String> registeredCommands;
+
+    private File dataFile;
+    private YamlConfiguration dataConfig;
 
     public SocialManager(XSocials plugin) {
         this.plugin = plugin;
-        this.socialNetworks = new HashMap<>();
+        this.debug = DebugLogger.forPlugin(plugin, "X-Socials");
+        this.socialByName = new LinkedHashMap<>();
+        this.socialByCommand = new HashMap<>();
         this.socialFiles = new HashMap<>();
+        this.registeredCommands = new ArrayList<>();
         this.socialsFolder = new File(plugin.getDataFolder(), "socials");
-        DebugLogger.debug("SocialManager", "Initializing (folder: " + socialsFolder.getPath() + ")");
+        debug.debug("SocialManager", "Initializing (folder: " + socialsFolder.getPath() + ")");
 
-        // Create folder and save defaults
         saveDefaultConfig();
-
-        // Cargar redes sociales
         loadSocialNetworks();
     }
 
@@ -39,35 +52,43 @@ public class SocialManager {
         if (!socialsFolder.exists()) {
             socialsFolder.mkdirs();
 
-            String[] defaultSocials = {"discord.yml", "twitter.yml", "youtube.yml"};
+            String[] defaultSocials = {
+                    "discord.yml", "twitter.yml", "youtube.yml",
+                    "tiktok.yml", "twitch.yml", "kick.yml",
+                    "instagram.yml", "store.yml", "vote.yml"
+            };
             for (String social : defaultSocials) {
                 plugin.saveResource("socials/" + social, false);
             }
         }
-
-        ConfigUpdater.update(plugin, "broadcasts.yml", "broadcasts.yml");
     }
 
     public void loadSocialNetworks() {
-        socialNetworks.clear();
+        socialByName.clear();
+        socialByCommand.clear();
         socialFiles.clear();
-        DebugLogger.debug("SocialManager", "Loading social networks from folder...");
+        debug.debug("SocialManager", "Loading social networks from folder...");
 
         File[] files = socialsFolder.listFiles((dir, name) -> name.endsWith(".yml"));
         if (files == null || files.length == 0) {
-            plugin.logWarning("No se encontraron archivos de redes sociales en la carpeta 'socials'");
+            plugin.logWarning("No social network files found in the 'socials' folder.");
+            loadRewardsData();
             return;
         }
 
+        Arrays.sort(files, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+
         int loadedCount = 0;
         for (File file : files) {
+            if (file.getName().equalsIgnoreCase("template.yml")) {
+                continue;
+            }
             try {
                 YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
 
-                // Obtener la primera clave (nombre de la red social)
                 Set<String> keys = config.getKeys(false);
                 if (keys.isEmpty()) {
-                    plugin.getLogger().warning("Archivo vacío: " + file.getName());
+                    plugin.getLogger().warning("Empty social file: " + file.getName());
                     continue;
                 }
 
@@ -75,7 +96,7 @@ public class SocialManager {
                 ConfigurationSection section = config.getConfigurationSection(socialName);
 
                 if (section == null) {
-                    plugin.getLogger().warning("Sección inválida en: " + file.getName());
+                    plugin.getLogger().warning("Invalid section in: " + file.getName());
                     continue;
                 }
 
@@ -99,69 +120,99 @@ public class SocialManager {
                 String titleText = section.getString("title.title", "&b{social}").replace("{social}", socialName);
                 String subtitleText = section.getString("title.subtitle", "&7Click to visit!");
 
-                if (command == null || command.isEmpty()) {
-                    plugin.getLogger().warning("Comando no definido en: " + file.getName());
+                if (command == null || command.trim().isEmpty()) {
+                    plugin.getLogger().warning("Undefined command in: " + file.getName());
                     continue;
                 }
 
+                command = command.trim();
                 SocialNetwork social = new SocialNetwork(socialName, command, aliases, permission, link, hover, messages,
                         rewardCommands, enabled, registerCommand, itemType, itemValue, cooldownSeconds,
                         sound, soundVolume, soundPitch, showTitle, titleText, subtitleText);
-                socialNetworks.put(command.toLowerCase(), social);
-                socialFiles.put(socialName, file);
+
+                String nameKey = socialName.toLowerCase(Locale.ROOT);
+                socialByName.put(nameKey, social);
+                socialByCommand.put(command.toLowerCase(Locale.ROOT), social);
+                if (aliases != null) {
+                    for (String alias : aliases) {
+                        if (alias != null && !alias.trim().isEmpty()) {
+                            socialByCommand.putIfAbsent(alias.trim().toLowerCase(Locale.ROOT), social);
+                        }
+                    }
+                }
+                socialFiles.put(nameKey, file);
                 loadedCount++;
-                DebugLogger.debug("SocialManager", "Loaded: " + socialName + " (cmd=" + command + ", enabled=" + enabled + ")");
+                debug.debug("SocialManager", "Loaded: " + socialName + " (cmd=" + command + ", enabled=" + enabled + ")");
 
             } catch (Exception e) {
-                plugin.getLogger().severe("Error al cargar " + file.getName() + ": " + e.getMessage());
-                DebugLogger.debug("SocialManager", "Failed to load " + file.getName(), e);
+                plugin.getLogger().severe("Error loading " + file.getName() + ": " + e.getMessage());
+                debug.debug("SocialManager", "Failed to load " + file.getName(), e);
             }
         }
 
-        // Cargar datos de recompensas
         loadRewardsData();
 
-        // Log summary message
         if (loadedCount > 0) {
-            plugin.logInfo("&aSocial networks loaded: &f" + loadedCount);
+            plugin.logInfo("Social networks loaded: " + loadedCount);
         }
-        DebugLogger.debug("SocialManager", "Finished loading " + loadedCount + " social networks");
+        debug.debug("SocialManager", "Finished loading " + loadedCount + " social networks");
     }
 
-    public void createNewSocial(String name) {
-        File file = new File(socialsFolder, name + ".yml");
-        if (!file.exists()) {
-            YamlConfiguration config = new YamlConfiguration();
-            org.bukkit.configuration.ConfigurationSection section = config.createSection(name);
-            section.set("command", name);
-            section.set("aliases", java.util.Arrays.asList(name.substring(0, Math.min(2, name.length()))));
-            section.set("permission", "xsocials." + name);
-            section.set("link", "https://example.com/" + name);
-            section.set("hover", "&7Click to visit our " + name + "!");
-            section.set("message", java.util.Arrays.asList(
-                    "<center><gradient:#E7C500:#FCA606><bold>" + name.toUpperCase() + "</bold></gradient> &8» &7Haz clic en el enlace:",
-                    "<center>&b{link}"
-            ));
-            section.set("rewards.commands", new java.util.ArrayList<String>());
-            section.set("enabled", true);
-            section.set("register-command", true);
-            section.set("gui-item.type", "BLOCK");
-            section.set("gui-item.material", "PAPER");
-            try {
-                config.save(file);
-            } catch (Exception e) {
-                plugin.getLogger().severe("Failed to create new social: " + e.getMessage());
-            }
+    public boolean createNewSocial(String rawName) {
+        String safeName = FileUtil.sanitizeFileName(rawName);
+        if (safeName == null || !safeName.matches("^[a-zA-Z0-9_-]+$")) {
+            return false;
+        }
+        String lower = safeName.toLowerCase(Locale.ROOT);
+        File file = FileUtil.resolveCaseInsensitiveFile(socialsFolder, lower + ".yml");
+        if (file.exists()) {
+            return false;
+        }
+
+        YamlConfiguration config = new YamlConfiguration();
+        ConfigurationSection section = config.createSection(lower);
+        section.set("enabled", true);
+        section.set("register-command", true);
+        section.set("command", lower);
+        if (lower.length() > 2) {
+            section.set("aliases", Collections.singletonList(lower.substring(0, 2)));
+        } else {
+            section.set("aliases", new ArrayList<String>());
+        }
+        section.set("permission", "xsocials." + lower);
+        section.set("link", "https://example.com/" + lower);
+        section.set("gui-item.type", "BLOCK");
+        section.set("gui-item.material", "PAPER");
+        section.set("hover", "&7Click to visit our " + lower + "!");
+        section.set("message", Arrays.asList(
+                "<center><gradient:#E7C500:#FCA606><bold>" + lower.toUpperCase(Locale.ROOT) + "</bold></gradient> &8» &7Click the link:",
+                "<center>&b{link}"
+        ));
+        section.set("rewards.commands", new ArrayList<String>());
+        section.set("cooldown.seconds", 0);
+        section.set("sound.name", "");
+        section.set("sound.volume", 1.0);
+        section.set("sound.pitch", 1.0);
+        section.set("title.enable", false);
+        section.set("title.title", "&b{social}");
+        section.set("title.subtitle", "&7Click to visit!");
+
+        try {
+            config.save(file);
+            return true;
+        } catch (Exception e) {
+            plugin.getLogger().severe("Failed to create new social: " + e.getMessage());
+            return false;
         }
     }
-
-    private File dataFile;
-    private YamlConfiguration dataConfig;
 
     private void loadRewardsData() {
         dataFile = new File(plugin.getDataFolder(), "data.yml");
         if (!dataFile.exists()) {
             try {
+                if (dataFile.getParentFile() != null && !dataFile.getParentFile().exists()) {
+                    dataFile.getParentFile().mkdirs();
+                }
                 dataFile.createNewFile();
             } catch (Exception e) {
                 plugin.getLogger().warning("Failed to create data file: " + e.getMessage());
@@ -171,11 +222,13 @@ public class SocialManager {
     }
 
     public boolean hasClaimedReward(UUID uuid, String socialName) {
-        return dataConfig.getBoolean("rewards." + uuid.toString() + "." + socialName.toLowerCase(), false);
+        if (uuid == null || socialName == null || dataConfig == null) return false;
+        return dataConfig.getBoolean("rewards." + uuid + "." + socialName.toLowerCase(Locale.ROOT), false);
     }
 
-    public void setClaimedReward(UUID uuid, String socialName) {
-        dataConfig.set("rewards." + uuid.toString() + "." + socialName.toLowerCase(), true);
+    public synchronized void setClaimedReward(UUID uuid, String socialName) {
+        if (uuid == null || socialName == null || dataConfig == null) return;
+        dataConfig.set("rewards." + uuid + "." + socialName.toLowerCase(Locale.ROOT), true);
         try {
             dataConfig.save(dataFile);
         } catch (Exception e) {
@@ -183,192 +236,186 @@ public class SocialManager {
         }
     }
 
-    public void registerSocialCommands() {
-        DebugLogger.debug("SocialManager", "Registering dynamic social commands...");
-        try {
-            CommandMap commandMap = null;
-            
-            // Try via CraftServer
+    public void unregisterSocialCommands() {
+        for (String cmdName : registeredCommands) {
             try {
-                Field f = Bukkit.getServer().getClass().getDeclaredField("commandMap");
-                f.setAccessible(true);
-                commandMap = (CommandMap) f.get(Bukkit.getServer());
-            } catch (Exception ignored) {}
-
-            // Try via SimplePluginManager if CraftServer failed
-            if (commandMap == null) {
-                try {
-                    Field f = Bukkit.getPluginManager().getClass().getDeclaredField("commandMap");
-                    f.setAccessible(true);
-                    commandMap = (CommandMap) f.get(Bukkit.getPluginManager());
-                } catch (Exception ignored) {}
+                CommandUtil.unregisterCommand(plugin, cmdName);
+            } catch (Throwable ignored) {
             }
-
-            if (commandMap == null) {
-                plugin.getLogger().severe("Could not find CommandMap. Dynamic social commands will not work.");
-                return;
-            }
-
-            for (SocialNetwork social : socialNetworks.values()) {
-                if (social.shouldRegisterCommand()) {
-                    DynamicSocialCommand dynamicCommand = new DynamicSocialCommand(social, plugin);
-                    commandMap.register(plugin.getName(), dynamicCommand);
-                    DebugLogger.debug("SocialManager", "Registered command: /" + social.getCommand());
-                }
-            }
-            DebugLogger.debug("SocialManager", "All dynamic commands registered");
-
-        } catch (Exception e) {
-            plugin.getLogger().severe("Error registering dynamic commands: " + e.getMessage());
-            DebugLogger.debug("SocialManager", "Error registering dynamic commands", e);
         }
+        registeredCommands.clear();
+    }
+
+    public void registerSocialCommands() {
+        debug.debug("SocialManager", "Registering dynamic social commands via X-API CommandUtil...");
+        unregisterSocialCommands();
+
+        String noPermMsg = plugin.getLanguageManager().getPrefix() + " "
+                + plugin.getLanguageManager().getMessage("no-permission");
+
+        for (SocialNetwork social : socialByName.values()) {
+            if (!social.isEnabled() || !social.shouldRegisterCommand()) {
+                continue;
+            }
+
+            DynamicSocialCommand executor = new DynamicSocialCommand(social, plugin);
+            String[] aliases = social.getAliases() != null
+                    ? social.getAliases().toArray(new String[0])
+                    : new String[0];
+
+            Command registered = CommandUtil.registerCommand(
+                    plugin,
+                    social.getCommand(),
+                    executor,
+                    executor,
+                    "Social command: " + social.getName(),
+                    "/" + social.getCommand(),
+                    social.hasPermission() ? social.getPermission() : null,
+                    aliases
+            );
+
+            if (registered != null) {
+                registered.setPermissionMessage(noPermMsg);
+                registeredCommands.add(registered.getName());
+                debug.debug("SocialManager", "Registered command: /" + social.getCommand());
+            } else {
+                plugin.getLogger().warning("Could not register dynamic command: /" + social.getCommand());
+            }
+        }
+        debug.debug("SocialManager", "Registered " + registeredCommands.size() + " dynamic commands");
     }
 
     public void reload() {
-        DebugLogger.debug("SocialManager", "Reloading...");
+        debug.debug("SocialManager", "Reloading...");
         loadSocialNetworks();
         registerSocialCommands();
     }
 
-    public SocialNetwork getSocialNetwork(String command) {
-        return socialNetworks.get(command.toLowerCase());
+    /**
+     * Resolves a social network by command, alias, or social name (case-insensitive).
+     */
+    public SocialNetwork getSocialNetwork(String identifier) {
+        if (identifier == null || identifier.isEmpty()) return null;
+        String key = identifier.toLowerCase(Locale.ROOT);
+        SocialNetwork byName = socialByName.get(key);
+        if (byName != null) return byName;
+        return socialByCommand.get(key);
+    }
+
+    public SocialNetwork getSocialNetworkByName(String socialName) {
+        if (socialName == null || socialName.isEmpty()) return null;
+        return socialByName.get(socialName.toLowerCase(Locale.ROOT));
     }
 
     public Collection<SocialNetwork> getAllSocialNetworks() {
-        return socialNetworks.values();
+        return Collections.unmodifiableCollection(socialByName.values());
     }
 
+    /**
+     * Returns social networks keyed by lowercase social name.
+     */
     public Map<String, SocialNetwork> getSocialNetworks() {
-        return socialNetworks;
+        return Collections.unmodifiableMap(socialByName);
     }
 
     public File getSocialFile(String socialName) {
-        return socialFiles.get(socialName);
+        if (socialName == null) return null;
+        return socialFiles.get(socialName.toLowerCase(Locale.ROOT));
     }
 
-    public void executeSocialCommand(org.bukkit.command.CommandSender sender, SocialNetwork social) {
-        DebugLogger.debug("SocialManager", "Executing '" + social.getName() + "' for " + sender.getName());
+    public void executeSocialCommand(CommandSender sender, SocialNetwork social) {
+        debug.debug("SocialManager", "Executing '" + social.getName() + "' for " + sender.getName());
         if (!social.isEnabled()) {
-            DebugLogger.debug("SocialManager", "Social '" + social.getName() + "' is disabled");
-            sender.sendMessage(plugin.getLanguageManager().getPrefix() + " " + plugin.getLanguageManager().getMessage("social-not-found").replace("{social}", social.getName()));
+            debug.debug("SocialManager", "Social '" + social.getName() + "' is disabled");
+            ColorUtils.send(sender, plugin.getLanguageManager().getPrefix() + " "
+                    + plugin.getLanguageManager().getMessage("social-not-found").replace("{social}", social.getName()));
             return;
         }
 
-        if (social.getPermission() != null && !social.getPermission().isEmpty() && !sender.hasPermission(social.getPermission())) {
-            sender.sendMessage(plugin.getLanguageManager().getPrefix() + " " + plugin.getLanguageManager().getMessage("no-permission"));
+        if (social.hasPermission() && !sender.hasPermission(social.getPermission())) {
+            ColorUtils.send(sender, plugin.getLanguageManager().getPrefix() + " "
+                    + plugin.getLanguageManager().getMessage("no-permission"));
             return;
         }
 
-        if (!(sender instanceof org.bukkit.entity.Player)) {
+        if (!(sender instanceof Player)) {
             for (String message : social.getMessages()) {
-                sender.sendMessage(org.bukkit.ChatColor.translateAlternateColorCodes('&',
-                    message.replace("{link}", social.getLink()).replace("{player}", "Console")));
+                String line = message.replace("{link}", social.getLink()).replace("{player}", "Console");
+                ColorUtils.send(sender, ColorUtils.translate(line));
             }
             return;
         }
 
-        org.bukkit.entity.Player player = (org.bukkit.entity.Player) sender;
+        Player player = (Player) sender;
+        long effectiveCooldown = plugin.getStatsManager().getCooldownDuration(social.getName());
 
-        // Cooldown check
-        if (social.getCooldownSeconds() > 0) {
-            if (plugin.getStatsManager().isOnCooldown(player.getUniqueId(), social.getName())) {
-                long remaining = plugin.getStatsManager().getCooldownRemaining(player.getUniqueId(), social.getName());
-                player.sendMessage(plugin.getLanguageManager().getPrefix() + " " + org.bukkit.ChatColor.RED + "You must wait " + remaining + " seconds before using this social again!");
-                return;
+        // Cooldown check (supports both per-social and global cooldown.seconds)
+        if (effectiveCooldown > 0 && plugin.getStatsManager().isOnCooldown(player.getUniqueId(), social.getName())) {
+            long remaining = plugin.getStatsManager().getCooldownRemaining(player.getUniqueId(), social.getName());
+            String cooldownMsg = plugin.getLanguageManager().getMessage("cooldown-wait", String.valueOf(remaining));
+            if (cooldownMsg.contains("Message not found:") || cooldownMsg.contains("Mensaje no encontrado:")) {
+                cooldownMsg = ChatColor.RED + "You must wait " + remaining + " seconds before using this social again!";
             }
+            ColorUtils.send(player, plugin.getLanguageManager().getPrefix() + " " + cooldownMsg);
+            return;
         }
 
-        // Reward logic
+        // First-visit reward logic
         if (plugin.getConfig().getBoolean("rewards.enable", true)) {
             if (!hasClaimedReward(player.getUniqueId(), social.getName())) {
-                boolean hasReward = social.getRewardCommands() != null && !social.getRewardCommands().isEmpty();
-                if (hasReward) {
+                List<String> rewards = social.getRewardCommands();
+                if (rewards != null && !rewards.isEmpty()) {
                     String safePlayerName = sanitizePlayerName(player.getName());
-                    com.fabian.xsocials.utils.SchedulerUtil.runSync(plugin, () -> {
-                        for (String cmd : social.getRewardCommands()) {
-                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd.replace("{player}", safePlayerName));
+                    SchedulerUtil.runSync(plugin, () -> {
+                        for (String cmd : rewards) {
+                            if (cmd == null || cmd.trim().isEmpty()) continue;
+                            String cleanCmd = cmd.trim();
+                            if (cleanCmd.startsWith("/")) {
+                                cleanCmd = cleanCmd.substring(1);
+                            }
+                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cleanCmd.replace("{player}", safePlayerName));
                         }
                     });
                     setClaimedReward(player.getUniqueId(), social.getName());
-                    player.sendMessage(plugin.getLanguageManager().getPrefix() + " " + plugin.getLanguageManager().getMessage("reward-received", social.getName()));
+                    String rewardMsg = plugin.getLanguageManager().getMessage(player, "reward-received")
+                            .replace("{social}", social.getName());
+                    ColorUtils.send(player, plugin.getLanguageManager().getPrefix() + " " + rewardMsg);
                 }
             }
         }
 
         // Interactive messages
-        String hoverText = com.fabian.xsocials.utils.ColorUtils.translate(social.getHover());
-        if (hoverText.isEmpty()) hoverText = "Click to visit!";
-
-        boolean hasSpigot = isSpigot();
+        String link = social.getLink() != null ? social.getLink() : "";
+        String rawHover = social.getHover() != null ? social.getHover().replace("{link}", link).replace("{player}", player.getName()) : "";
 
         for (String message : social.getMessages()) {
-            String processed = message.replace("{link}", social.getLink()).replace("{player}", player.getName());
-            processed = com.fabian.xsocials.utils.ColorUtils.translate(processed);
-
-            if (processed.contains(social.getLink()) && hasSpigot) {
-                net.md_5.bungee.api.chat.TextComponent component = new net.md_5.bungee.api.chat.TextComponent(processed);
-                component.setClickEvent(new net.md_5.bungee.api.chat.ClickEvent(net.md_5.bungee.api.chat.ClickEvent.Action.OPEN_URL, social.getLink()));
-                setHoverEvent(component, hoverText);
-                player.spigot().sendMessage(component);
+            String processed = message.replace("{link}", link).replace("{player}", player.getName());
+            if (!link.isEmpty() && processed.contains(link)) {
+                ColorUtils.sendInteractiveLink(player, processed, link, rawHover);
             } else {
-                player.sendMessage(processed);
+                ColorUtils.send(player, ColorUtils.translate(player, processed));
             }
         }
 
-        // Play sound
+        // Play sound (X-API SoundUtil supports 1.8.8 through 1.21.3+ registries)
         if (social.getSound() != null && !social.getSound().isEmpty() && !social.getSound().equalsIgnoreCase("none")) {
-            try {
-                org.bukkit.Sound sound = org.bukkit.Sound.valueOf(social.getSound());
-                player.playSound(player.getLocation(), sound, social.getSoundVolume(), social.getSoundPitch());
-            } catch (Exception e) {
-                // Invalid sound, ignore
-            }
+            SoundUtil.play(player, social.getSound(), social.getSoundVolume(), social.getSoundPitch());
         }
 
-        // Show title
+        // Show title (cross-version safe + PAPI + colors)
         if (social.showTitle()) {
-            String titleText = org.bukkit.ChatColor.translateAlternateColorCodes('&', social.getTitleText());
-            String subtitleText = org.bukkit.ChatColor.translateAlternateColorCodes('&', social.getSubtitleText());
-            player.sendTitle(titleText, subtitleText, 10, 60, 20);
+            String titleText = ColorUtils.translate(player,
+                    social.getTitleText().replace("{social}", social.getName()).replace("{link}", link).replace("{player}", player.getName()));
+            String subtitleText = ColorUtils.translate(player,
+                    social.getSubtitleText().replace("{social}", social.getName()).replace("{link}", link).replace("{player}", player.getName()));
+            ColorUtils.sendTitle(player, titleText, subtitleText, 10, 60, 20);
         }
 
         // Set cooldown and increment stats
-        if (social.getCooldownSeconds() > 0) {
+        if (effectiveCooldown > 0) {
             plugin.getStatsManager().setCooldown(player.getUniqueId(), social.getName());
         }
         plugin.getStatsManager().incrementUse(social.getName());
-    }
-
-    @SuppressWarnings("deprecation")
-    private void setHoverEvent(net.md_5.bungee.api.chat.TextComponent component, String text) {
-        try {
-            // Modern API (1.16+)
-            Class<?> textClass = Class.forName("net.md_5.bungee.api.chat.hover.content.Text");
-            Object textContent = textClass.getConstructor(String.class).newInstance(text);
-            Object hoverEvent = net.md_5.bungee.api.chat.HoverEvent.class.getConstructor(
-                net.md_5.bungee.api.chat.HoverEvent.Action.class, 
-                java.util.List.class
-            ).newInstance(
-                net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_TEXT, 
-                java.util.Collections.singletonList(textContent)
-            );
-            component.setHoverEvent((net.md_5.bungee.api.chat.HoverEvent) hoverEvent);
-        } catch (Exception e) {
-            // Legacy API (1.8 - 1.15)
-            component.setHoverEvent(new net.md_5.bungee.api.chat.HoverEvent(
-                net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_TEXT, 
-                new net.md_5.bungee.api.chat.BaseComponent[]{new net.md_5.bungee.api.chat.TextComponent(text)}
-            ));
-        }
-    }
-
-    private boolean isSpigot() {
-        try {
-            Class.forName("org.bukkit.entity.Player$Spigot");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
     }
 
     private String sanitizePlayerName(String name) {

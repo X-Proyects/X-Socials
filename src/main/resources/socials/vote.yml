@@ -1,0 +1,53 @@
+# ==========================================================
+# Social Network: Vote Links
+# ==========================================================
+# Configuration for '/vote' and '/votar' commands.
+# ==========================================================
+
+vote:
+  enabled: true
+  register-command: true
+  command: vote
+
+  aliases:
+    - votar
+    - votes
+
+  permission: ""
+  link: https://vote.yourserver.com
+
+  gui-item:
+    type: HEAD
+    material: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNDlmNjEzZDIwYjQ2ZjBjYjg5ZWMzNzRmYWY0ZjQ3MzBmYTVkYzEwOTBhMGY1MmRmZmJjM2MwY2Q1OTQ2Mjg5NCJ9fX0="
+
+  hover: "&a&lVOTE NOW! &7Support the server and earn rewards."
+
+  message:
+    - "&8&m                                                  "
+    - ""
+    - "&a&l    VOTE FOR US"
+    - ""
+    - "&7Voting daily helps the server grow and grants"
+    - "&7you awesome in-game rewards!"
+    - ""
+    - "&eVote Link: &f{link}"
+    - ""
+    - "&8&m                                                  "
+
+  rewards:
+    commands:
+      - "eco give {player} 150"
+      - "msg {player} &aThanks for visiting our vote page!"
+
+  cooldown:
+    seconds: 0
+
+  sound:
+    name: ENTITY_PLAYER_LEVELUP
+    volume: 0.8
+    pitch: 1.3
+
+  title:
+    enable: false
+    title: "&a&lVOTE"
+    subtitle: "&7Click the link in chat!"

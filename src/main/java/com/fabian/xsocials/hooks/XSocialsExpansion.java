@@ -1,8 +1,8 @@
 package com.fabian.xsocials.hooks;
 
+import com.fabian.xapi.utils.DebugLogger;
 import com.fabian.xsocials.XSocials;
 import com.fabian.xsocials.models.SocialNetwork;
-import com.fabian.xsocials.utils.DebugLogger;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.OfflinePlayer;
 import org.jetbrains.annotations.NotNull;
@@ -10,9 +10,11 @@ import org.jetbrains.annotations.NotNull;
 public class XSocialsExpansion extends PlaceholderExpansion {
 
     private final XSocials plugin;
+    private final DebugLogger.Context debug;
 
     public XSocialsExpansion(XSocials plugin) {
         this.plugin = plugin;
+        this.debug = DebugLogger.forPlugin(plugin, "X-Socials");
     }
 
     @Override
@@ -37,38 +39,31 @@ public class XSocialsExpansion extends PlaceholderExpansion {
 
     @Override
     public String onRequest(OfflinePlayer player, @NotNull String params) {
-        DebugLogger.debug("PAPI", "onRequest: player=" + (player != null ? player.getName() : "null") + ", params='" + params + "'");
-        String[] split = params.split("_");
-        if (split.length < 2) return null;
+        debug.debug("PAPI", "onRequest: player=" + (player != null ? player.getName() : "null") + ", params='" + params + "'");
+        if (params.isEmpty()) return null;
 
-        // Global stats placeholders
+        // Global stats placeholders: %xsocials_total_uses%
         if (params.equalsIgnoreCase("total_uses")) {
             return String.valueOf(plugin.getStatsManager().getTotalUses());
         }
 
-        if (split[0].equalsIgnoreCase("total") && split[1].equalsIgnoreCase("uses")) {
-            return String.valueOf(plugin.getStatsManager().getTotalUses());
+        // Player stats placeholders: %xsocials_player_has_<social>%
+        if (params.toLowerCase().startsWith("player_has_") && params.length() > 11) {
+            if (player == null) return "false";
+            String socialName = params.substring(11);
+            return String.valueOf(plugin.getSocialManager().hasClaimedReward(player.getUniqueId(), socialName));
         }
 
-        // Player stats placeholders
-        if (split[0].equalsIgnoreCase("player") && split.length >= 3) {
-            if (split[1].equalsIgnoreCase("has")) {
-                String socialName = params.substring(params.indexOf("_", 7) + 1);
-                if (player.getPlayer() != null) {
-                    return String.valueOf(plugin.getSocialManager().hasClaimedReward(player.getUniqueId(), socialName));
-                }
-            }
+        // Social network placeholders: %xsocials_<name>_<link|command|uses|enabled>%
+        int lastUnderscore = params.lastIndexOf('_');
+        if (lastUnderscore <= 0 || lastUnderscore >= params.length() - 1) {
             return null;
         }
 
-        // Social network placeholders: %xsocials_<name>_link% and %xsocials_<name>_command%
-        String socialName = split[0];
-        String type = split[1];
+        String socialName = params.substring(0, lastUnderscore);
+        String type = params.substring(lastUnderscore + 1);
 
-        SocialNetwork social = plugin.getSocialManager().getSocialNetworks().values().stream()
-                .filter(s -> s.getName().equalsIgnoreCase(socialName))
-                .findFirst().orElse(null);
-
+        SocialNetwork social = plugin.getSocialManager().getSocialNetworkByName(socialName);
         if (social == null) return null;
 
         if (type.equalsIgnoreCase("link")) {
@@ -76,7 +71,7 @@ public class XSocialsExpansion extends PlaceholderExpansion {
         } else if (type.equalsIgnoreCase("command")) {
             return social.getCommand();
         } else if (type.equalsIgnoreCase("uses")) {
-            return String.valueOf(plugin.getStatsManager().getSocialUses(socialName));
+            return String.valueOf(plugin.getStatsManager().getSocialUses(social.getName()));
         } else if (type.equalsIgnoreCase("enabled")) {
             return social.isEnabled() ? "true" : "false";
         }

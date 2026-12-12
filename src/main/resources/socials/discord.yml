@@ -49,10 +49,10 @@ discord:
     # Options: 
     # - BLOCK: Use a standard Minecraft item/block.
     # - HEAD: Use a player skin (value can be a name or Base64).
-    type: BLOCK
+    type: HEAD
     # If BLOCK: Specify a Material name (e.g., PURPLE_DYE, DIAMOND, PAPER).
-    # If HEAD: Specify a player name (e.g., MHF_Discord) or Base64 string.
-    material: PURPLE_DYE
+    # If HEAD: Specify a player name or Base64 texture string.
+    material: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvZjU4NzU2ZmIzOGRjZTFiNWUzZmZkZWVlYmY4MTdhMDM3MmMxM2ZmZjdhZDdjMmU5OGFjZWQxYzU5MzIwZTlhNSJ9fX0="
   
   # ----------------------------------------------------------
   # Interactive Chat Features

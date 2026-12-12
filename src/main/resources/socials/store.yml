@@ -1,0 +1,52 @@
+# ==========================================================
+# Social Network: Server Store (Tienda)
+# ==========================================================
+# Configuration for '/store' and '/tienda' commands.
+# ==========================================================
+
+store:
+  enabled: true
+  register-command: true
+  command: store
+
+  aliases:
+    - tienda
+    - shop
+    - buy
+
+  permission: ""
+  link: https://store.yourserver.com
+
+  gui-item:
+    type: HEAD
+    material: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvZGM3ZDY1YTM5NjZhODJkYzk2OTk1NGFjNjg2MGI1NWRhNzdiZGE1MDMyZThjYzFmMzhlY2UwNGFhOTQwYWFlZCJ9fX0="
+
+  hover: "&6&lOPEN STORE! &7Browse ranks, keys, and bundles."
+
+  message:
+    - "&8&m                                                  "
+    - ""
+    - "&6&l    SERVER STORE"
+    - ""
+    - "&7Support the server and unlock exclusive ranks,"
+    - "&7crate keys, and seasonal bundles!"
+    - ""
+    - "&eStore: &f{link}"
+    - ""
+    - "&8&m                                                  "
+
+  rewards:
+    commands: []
+
+  cooldown:
+    seconds: 0
+
+  sound:
+    name: ENTITY_PLAYER_LEVELUP
+    volume: 0.8
+    pitch: 1.2
+
+  title:
+    enable: false
+    title: "&6&lSERVER STORE"
+    subtitle: "&7Click the link in chat!"

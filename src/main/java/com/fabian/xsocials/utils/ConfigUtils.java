@@ -1,6 +1,10 @@
 package com.fabian.xsocials.utils;
 
-import java.io.*;
+import com.fabian.xapi.utils.DebugLogger;
+import com.fabian.xsocials.XSocials;
+
+import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -8,11 +12,37 @@ import java.util.List;
 
 public class ConfigUtils {
 
+    private static DebugLogger.Context debug() {
+        return DebugLogger.forPlugin(XSocials.getInstance(), "X-Socials");
+    }
+
     /**
      * Updates a specific key in a YAML file while preserving comments.
-     * Only works for simple key-value pairs at specific indentation levels.
+     * Supports flat keys (e.g. {@code "command"}) and 2-level nested keys (e.g. {@code "sound.name"}).
      */
     public static void updateKey(File file, String key, String newValue) {
+        updateKeyRaw(file, key, formatYamlScalar(newValue));
+    }
+
+    public static void updateBoolean(File file, String key, boolean value) {
+        updateKeyRaw(file, key, String.valueOf(value));
+    }
+
+    public static void updateNumber(File file, String key, Number value) {
+        updateKeyRaw(file, key, value != null ? String.valueOf(value) : "0");
+    }
+
+    private static void updateKeyRaw(File file, String key, String formattedValue) {
+        if (file == null || !file.exists() || key == null || key.isEmpty()) return;
+
+        if (key.contains(".")) {
+            int dot = key.indexOf('.');
+            String parentSection = key.substring(0, dot);
+            String childKey = key.substring(dot + 1);
+            updateNestedKeyRaw(file, parentSection, childKey, formattedValue);
+            return;
+        }
+
         try {
             List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
             List<String> newLines = new ArrayList<>();
@@ -24,19 +54,14 @@ public class ConfigUtils {
             for (String line : lines) {
                 String trimmed = line.trim();
 
-                if (baseIndent == -1 && trimmed.startsWith(searchKey)) {
-                    baseIndent = line.indexOf(searchKey);
+                if (!trimmed.startsWith("#") && baseIndent == -1 && trimmed.startsWith(searchKey)) {
+                    baseIndent = countLeadingSpaces(line);
                 }
 
-                if (baseIndent != -1 && trimmed.startsWith(searchKey)) {
-                    int indent = line.indexOf(searchKey);
+                if (baseIndent != -1 && !trimmed.startsWith("#") && trimmed.startsWith(searchKey)) {
+                    int indent = countLeadingSpaces(line);
                     if (indent == baseIndent) {
-                        String valueToSave = newValue;
-                        if (!valueToSave.isEmpty() && !valueToSave.startsWith("\"") && !valueToSave.endsWith("\"")
-                                && (valueToSave.contains("&") || valueToSave.contains(" ") || valueToSave.contains(":"))) {
-                            valueToSave = "\"" + valueToSave.replace("\"", "\\\"") + "\"";
-                        }
-                        newLines.add(line.substring(0, indent) + key + ": " + valueToSave);
+                        newLines.add(line.substring(0, indent) + key + ": " + formattedValue);
                         updated = true;
                         continue;
                     }
@@ -48,8 +73,8 @@ public class ConfigUtils {
                 }
 
                 if (baseIndent != -1 && !trimmed.isEmpty()) {
-                    int currentIndent = line.length() - line.replaceFirst("^\\s*", "").length();
-                    if (currentIndent <= baseIndent && !trimmed.equals(line.trim())) {
+                    int currentIndent = countLeadingSpaces(line);
+                    if (currentIndent < baseIndent) {
                         baseIndent = -1;
                     }
                 }
@@ -57,24 +82,93 @@ public class ConfigUtils {
                 newLines.add(line);
             }
 
+            if (!updated) {
+                // Insert under root section (2-space indent) if missing
+                newLines.add("  " + key + ": " + formattedValue);
+                updated = true;
+            }
+
             if (updated) {
                 Files.write(file.toPath(), newLines, StandardCharsets.UTF_8);
-                DebugLogger.debug("ConfigUtils", "updateKey: '" + key + "' in " + file.getName());
+                debug().debug("ConfigUtils", "updateKey: '" + key + "' in " + file.getName());
             }
 
         } catch (IOException e) {
-            e.printStackTrace();
-            DebugLogger.debug("ConfigUtils", "updateKey failed for '" + key + "'", e);
+            debug().debug("ConfigUtils", "updateKey failed for '" + key + "'", e);
+        }
+    }
+
+    private static void updateNestedKeyRaw(File file, String parentSection, String childKey, String formattedValue) {
+        try {
+            List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
+            List<String> newLines = new ArrayList<>();
+
+            String parentToken = parentSection + ":";
+            String childToken = childKey + ":";
+            int parentIndent = -1;
+            int parentLineIndex = -1;
+            int childIndent = -1;
+            boolean updated = false;
+
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i);
+                String trimmed = line.trim();
+
+                if (trimmed.startsWith("#") || trimmed.isEmpty()) {
+                    newLines.add(line);
+                    continue;
+                }
+
+                int currentIndent = countLeadingSpaces(line);
+
+                if (parentIndent == -1) {
+                    if (trimmed.equals(parentToken) || trimmed.startsWith(parentToken + " ")) {
+                        parentIndent = currentIndent;
+                        parentLineIndex = newLines.size();
+                        childIndent = parentIndent + 2;
+                    }
+                    newLines.add(line);
+                    continue;
+                }
+
+                if (currentIndent <= parentIndent) {
+                    // Left the parent section without finding childKey -> insert before leaving
+                    if (!updated) {
+                        newLines.add(spaces(childIndent) + childKey + ": " + formattedValue);
+                        updated = true;
+                    }
+                    parentIndent = -1;
+                    newLines.add(line);
+                    continue;
+                }
+
+                if (!updated && trimmed.startsWith(childToken)) {
+                    newLines.add(spaces(currentIndent) + childKey + ": " + formattedValue);
+                    updated = true;
+                } else {
+                    newLines.add(line);
+                }
+            }
+
+            if (!updated) {
+                if (parentLineIndex != -1) {
+                    newLines.add(spaces(childIndent > 0 ? childIndent : 4) + childKey + ": " + formattedValue);
+                } else {
+                    newLines.add("");
+                    newLines.add("  " + parentSection + ":");
+                    newLines.add("    " + childKey + ": " + formattedValue);
+                }
+            }
+
+            Files.write(file.toPath(), newLines, StandardCharsets.UTF_8);
+            debug().debug("ConfigUtils", "updateNestedKey: '" + parentSection + "." + childKey + "' in " + file.getName());
+        } catch (IOException e) {
+            debug().debug("ConfigUtils", "updateNestedKey failed for '" + parentSection + "." + childKey + "'", e);
         }
     }
 
     /**
-     * Updates a list in a YAML file.
-     * This is a simplified version that replaces a block.
-     * It assumes the list is defined as:
-     * key:
-     * - item1
-     * - item2
+     * Updates a list in a YAML file while preserving comments.
      */
     public static void updateList(File file, String key, List<String> newList) {
         try {
@@ -83,17 +177,18 @@ public class ConfigUtils {
             boolean inList = false;
             boolean updated = false;
 
-            String searchKey = key + ":";
+            String leafKey = key.contains(".") ? key.substring(key.lastIndexOf('.') + 1) : key;
+            String searchKey = leafKey + ":";
             String indentStr = "";
 
-            for (int i = 0; i < lines.size(); i++) {
-                String line = lines.get(i);
+            for (String line : lines) {
                 String trimmed = line.trim();
 
                 if (inList) {
                     if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                        if (trimmed.startsWith("#"))
+                        if (trimmed.startsWith("#")) {
                             newLines.add(line);
+                        }
                         continue;
                     }
 
@@ -102,20 +197,20 @@ public class ConfigUtils {
                         newLines.add(line);
                     }
                 } else {
-                    // Search for key at the end of a path or alone
-                    // e.g. "  commands:" inside rewards
                     if (trimmed.startsWith(searchKey) && !trimmed.startsWith("#")) {
                         int indentation = line.indexOf(searchKey);
                         indentStr = line.substring(0, indentation);
 
-                        newLines.add(indentStr + key.substring(key.lastIndexOf(".") + 1) + ":");
-                        if (newList.isEmpty()) {
-                            newLines.set(newLines.size() - 1, indentStr + key.substring(key.lastIndexOf(".") + 1) + ": []");
+                        if (newList == null || newList.isEmpty()) {
+                            newLines.add(indentStr + leafKey + ": []");
                         } else {
+                            newLines.add(indentStr + leafKey + ":");
                             for (String item : newList) {
-                                String val = item;
-                                if (val.contains("&") || val.contains(":"))
-                                    val = "\"" + val + "\"";
+                                String val = item != null ? item : "";
+                                if (val.isEmpty() || val.contains("&") || val.contains(":") || val.contains("#")
+                                        || val.startsWith("-") || val.startsWith("[") || val.startsWith("{")) {
+                                    val = "\"" + val.replace("\"", "\\\"") + "\"";
+                                }
                                 newLines.add(indentStr + "  - " + val);
                             }
                         }
@@ -128,24 +223,18 @@ public class ConfigUtils {
                 }
             }
 
-            // Verify if we were still in list at the end
-            if (inList) {
-                // End of file, nothing to do
-            }
-
             if (updated) {
                 Files.write(file.toPath(), newLines, StandardCharsets.UTF_8);
-                DebugLogger.debug("ConfigUtils", "updateList: '" + key + "' in " + file.getName());
+                debug().debug("ConfigUtils", "updateList: '" + key + "' in " + file.getName());
             }
 
         } catch (IOException e) {
-            e.printStackTrace();
-            DebugLogger.debug("ConfigUtils", "updateList failed for '" + key + "'", e);
+            debug().debug("ConfigUtils", "updateList failed for '" + key + "'", e);
         }
     }
 
     public static void renameRootKey(File file, String oldName, String newName) {
-        if (oldName.equals(newName)) return;
+        if (oldName == null || newName == null || oldName.equals(newName)) return;
         try {
             List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
             List<String> newLines = new ArrayList<>();
@@ -154,9 +243,8 @@ public class ConfigUtils {
             for (String line : lines) {
                 String trimmed = line.trim();
                 if (!renamed && trimmed.equals(oldName + ":")) {
-                    int indent = line.length() - line.replaceFirst("^\\s*", "").length();
-                    String indentStr = line.substring(0, indent);
-                    newLines.add(indentStr + newName + ":");
+                    int indent = countLeadingSpaces(line);
+                    newLines.add(line.substring(0, indent) + newName + ":");
                     renamed = true;
                 } else if (!renamed && trimmed.startsWith(oldName + ".")) {
                     newLines.add(line.replace(oldName + ".", newName + "."));
@@ -168,11 +256,38 @@ public class ConfigUtils {
 
             if (renamed) {
                 Files.write(file.toPath(), newLines, StandardCharsets.UTF_8);
-                DebugLogger.debug("ConfigUtils", "renameRootKey: '" + oldName + "' -> '" + newName + "' in " + file.getName());
+                debug().debug("ConfigUtils", "renameRootKey: '" + oldName + "' -> '" + newName + "' in " + file.getName());
             }
         } catch (IOException e) {
-            e.printStackTrace();
-            DebugLogger.debug("ConfigUtils", "renameRootKey failed", e);
+            debug().debug("ConfigUtils", "renameRootKey failed", e);
         }
+    }
+
+    private static String formatYamlScalar(String newValue) {
+        String valueToSave = newValue != null ? newValue : "";
+        if (valueToSave.isEmpty()) {
+            return "\"\"";
+        }
+        if (!(valueToSave.startsWith("\"") && valueToSave.endsWith("\""))
+                && (valueToSave.contains("&") || valueToSave.contains(" ") || valueToSave.contains(":") || valueToSave.contains("#"))) {
+            return "\"" + valueToSave.replace("\"", "\\\"") + "\"";
+        }
+        return valueToSave;
+    }
+
+    private static int countLeadingSpaces(String line) {
+        int i = 0;
+        while (i < line.length() && line.charAt(i) == ' ') {
+            i++;
+        }
+        return i;
+    }
+
+    private static String spaces(int count) {
+        StringBuilder sb = new StringBuilder(Math.max(0, count));
+        for (int i = 0; i < count; i++) {
+            sb.append(' ');
+        }
+        return sb.toString();
     }
 }

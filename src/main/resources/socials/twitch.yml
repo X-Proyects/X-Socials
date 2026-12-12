@@ -1,0 +1,53 @@
+# ==========================================================
+# Social Network: Twitch
+# ==========================================================
+# Configuration for the '/twitch' command and its behavior.
+# ==========================================================
+
+twitch:
+  enabled: true
+  register-command: true
+  command: twitch
+
+  aliases:
+    - stream
+    - live
+
+  permission: ""
+  link: https://twitch.tv/your-channel
+
+  gui-item:
+    type: HEAD
+    material: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvODAyOGEwOTIyMWY1MDE0NTE2NWM0YTM0MzVlNWZjMDQ2OWZkZTBlYzkzZTNkZDEwYTkyZjFiYTBjODExZmVhZSJ9fX0="
+
+  hover: "&5&lWATCH LIVE! &7Tune in to our Twitch streams."
+
+  message:
+    - "&8&m                                                  "
+    - ""
+    - "&5&l    TWITCH STREAMS"
+    - ""
+    - "&7Catch live events, community nights, and"
+    - "&7stream giveaways on our Twitch channel!"
+    - ""
+    - "&eLink: &f{link}"
+    - ""
+    - "&8&m                                                  "
+
+  rewards:
+    commands:
+      - "eco give {player} 100"
+      - "msg {player} &aThanks for checking our Twitch!"
+
+  cooldown:
+    seconds: 0
+
+  sound:
+    name: ENTITY_EXPERIENCE_ORB_PICKUP
+    volume: 1.0
+    pitch: 1.2
+
+  title:
+    enable: false
+    title: "&5Twitch"
+    subtitle: "&7Click chat to watch!"
